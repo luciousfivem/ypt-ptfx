@@ -1,6 +1,7 @@
 import type { Asset, Clip, Project } from '@vfxforge/core';
 import type { ConvertService, FrameSource } from '@vfxforge/export';
 import type { RgbaImage } from '@vfxforge/media';
+import type { DrawableInfo, PickedFile, TextureDictionaryInfo, WeaponCatalog } from '@vfxforge/skins';
 
 /** What the current runtime can actually do. The UI disables (and explains) anything it cannot. */
 export interface PlatformFeatures {
@@ -85,6 +86,28 @@ export interface ToolsApi {
   setPaths(paths: ToolPaths): Promise<ToolsStatus>;
 }
 
+/** A picked weapon-pack file: what CodeWalker read in it, and exactly the bytes it read. */
+export type InspectedWeaponFile =
+  | { kind: 'drawable'; file: PickedFile<DrawableInfo> }
+  | { kind: 'textureDictionary'; file: PickedFile<TextureDictionaryInfo> };
+
+/**
+ * Desktop only: weapon packs. Everything here goes through the CodeWalker converter bridge, so it needs the bridge
+ * (`features.binaryYpt`). Replies are validated before they are returned.
+ */
+export interface WeaponPackApi {
+  /** Native folder dialog for the GTA V installation; null when cancelled. */
+  pickGameFolder(): Promise<string | null>;
+  /** Reads a `.ydr` or `.ytd` the user picked (by native path). */
+  inspectFile(path: string): Promise<InspectedWeaponFile>;
+  /** Reads weapons, attachments and model files from the game (minutes on a real install; abort cancels it). */
+  scanGame(gameDir: string, signal?: AbortSignal): Promise<WeaponCatalog>;
+  /** The weapon list from the last scan, or null when the game was never scanned. Throws when it is no longer valid. */
+  cachedCatalog(): Promise<WeaponCatalog | null>;
+  /** CodeWalker's reading of a finished pack (the bridge's `rpf-list` reply, not yet checked; see `codewalkerListingProblems`). */
+  readPack(bytes: Uint8Array): Promise<unknown>;
+}
+
 /** One entry of the desktop file dialog's file-type dropdown. Extensions are given without the dot. */
 export interface PickFilter {
   name: string;
@@ -117,6 +140,8 @@ export interface Platform {
   pickFiles(opts: { accept: string[]; multiple?: boolean; title?: string; filters?: PickFilter[] }): Promise<Array<File | string>>;
   /** Desktop only. */
   tools?: ToolsApi;
+  /** Desktop only: model replacement packs for weapons (see docs/WEAPON_SKINS.md). */
+  weapons?: WeaponPackApi;
   /**
    * Desktop only: the native window reports file drops (the web engine's own drag & drop is
    * intercepted). `onHover` tells the UI to show its drop target. Returns an unsubscribe function.

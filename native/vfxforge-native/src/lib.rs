@@ -15,6 +15,7 @@ pub mod sanitize;
 pub mod service;
 pub mod sniff;
 pub mod tools;
+pub mod weapon;
 pub mod wire;
 
 pub use error::{Error, Result};

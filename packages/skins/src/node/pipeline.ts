@@ -16,7 +16,9 @@ import {
   buildModPack,
   buildModPackReadme,
   buildStreamResource,
+  codewalkerListingProblems,
   formatNote,
+  RpfListingSchema,
   planTextureReplacements,
   readDonorYtdXml,
   verifyModPack,
@@ -24,6 +26,7 @@ import {
   type DonorTexture,
   type GameGen,
   type ReplacementSource,
+  type RpfListing,
   type SkinDictionary,
   type SkinNote,
   type SkinPackInput,
@@ -100,13 +103,13 @@ export function projectTemplate(): SkinProject {
 
 /* ------------------------------------------------------------------ helpers */
 
-function readCapped(file: string): Buffer {
+export function readCapped(file: string): Buffer {
   const size = statSync(file).size;
   if (size > MAX_INPUT_BYTES) throw new Error(`${file} is larger than ${MAX_INPUT_BYTES / 1024 / 1024} MiB.`);
   return readFileSync(file);
 }
 
-function atomicWrite(path: string, data: Uint8Array | string): void {
+export function atomicWrite(path: string, data: Uint8Array | string): void {
   const tmp = `${path}.${process.pid}.tmp`;
   writeFileSync(tmp, data);
   renameSync(tmp, path);
@@ -333,30 +336,12 @@ function checkBuiltTextures(
   }
 }
 
-interface RpfListReply {
-  ok: boolean;
-  encryption: string;
-  entryCount: number;
-  entries: Array<{ path: string; kind: string; sha256?: string | null; systemFlags?: number; graphicsFlags?: number }>;
-  ytds: Array<{ path: string; ok: boolean; error?: string; textures: BridgeTexture[] }>;
-  errors: string[];
-}
-
 /** CodeWalker's RPF reader is the independent check of this package's RPF writer. */
-function checkWithCodeWalker(bridge: BridgeConfig, rpfPath: string, pack: BuiltModPack): { archiveEntries: number } {
-  const reply = runBridge(bridge, ['rpf-list', '--in', rpfPath]) as unknown as RpfListReply;
-  const problems: string[] = [...(reply.errors ?? [])];
-  if (reply.encryption !== 'OPEN') problems.push(`CodeWalker sees encryption ${reply.encryption}, expected OPEN`);
-  const assembly = reply.entries.find((e) => e.path === 'assembly.xml');
-  if (!assembly) problems.push('CodeWalker does not see assembly.xml');
-  else if (assembly.sha256 !== sha256(new TextEncoder().encode(pack.assemblyXml))) problems.push('CodeWalker extracted a different assembly.xml');
-  for (const o of pack.simulation.streamingOverrides) {
-    const y = reply.ytds.find((x) => x.path === o.file);
-    if (!y) problems.push(`CodeWalker does not see ${o.file}`);
-    else if (!y.ok) problems.push(`CodeWalker could not load ${o.file}: ${y.error ?? 'no textures'}`);
-  }
+export function checkWithCodeWalker(bridge: BridgeConfig, rpfPath: string, pack: BuiltModPack): { archiveEntries: number } {
+  const reply = runBridge(bridge, ['rpf-list', '--in', rpfPath]);
+  const problems = codewalkerListingProblems(reply, pack, sha256(new TextEncoder().encode(pack.assemblyXml)));
   if (problems.length > 0) throw new BridgeError('rpf_check_failed', `CodeWalker's check of the archive failed: ${problems.join('; ')}`);
-  return { archiveEntries: reply.entryCount };
+  return { archiveEntries: (reply as { entryCount: number }).entryCount };
 }
 
 /* ------------------------------------------------------------------ verify */
@@ -364,10 +349,14 @@ function checkWithCodeWalker(bridge: BridgeConfig, rpfPath: string, pack: BuiltM
 export function verifyPackFile(file: string, opts: { pureLevel?: 0 | 1 | 2; gen?: GameGen; bridge?: BridgeConfig | null } = {}) {
   const bytes = new Uint8Array(readCapped(file));
   const result = verifyModPack(bytes, { pureLevel: opts.pureLevel ?? 0, fileName: basename(file), gen: opts.gen ?? 'legacy' });
-  let codewalker: RpfListReply | null = null;
-  if (opts.bridge) codewalker = runBridge(opts.bridge, ['rpf-list', '--in', resolve(file)]) as unknown as RpfListReply;
+  let codewalker: RpfListing | null = null;
+  if (opts.bridge) {
+    const parsed = RpfListingSchema.safeParse(runBridge(opts.bridge, ['rpf-list', '--in', resolve(file)]));
+    if (!parsed.success) throw new BridgeError('bad_reply', 'The converter bridge replied in an unexpected format. Rebuild tools/ypt-bridge.');
+    codewalker = parsed.data;
+  }
   const codewalkerProblems = codewalker
-    ? [...codewalker.errors, ...codewalker.ytds.filter((y) => !y.ok).map((y) => `${y.path}: ${y.error ?? 'not loadable'}`)]
+    ? [...codewalker.errors, ...[...codewalker.ytds, ...(codewalker.ydrs ?? [])].filter((y) => !y.ok).map((y) => `${y.path}: ${y.error ?? 'not loadable'}`)]
     : [];
   return { ...result, ok: result.ok && codewalkerProblems.length === 0, codewalker, codewalkerProblems };
 }

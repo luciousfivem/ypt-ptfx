@@ -26,7 +26,10 @@ models cannot be imported without it (GLB, glTF, OBJ and FBX still can).
 | `ydr2glb --in x.ydr --out x.glb [--lod auto\|high\|med\|low\|vlow]` | GTA V drawable → GLB, for the weapon preview (see below) |
 | `ytd2xml --in x.ytd --out dir/x.ytd.xml` | texture dictionary → CodeWalker XML + one `.dds` per texture (weapon skins) |
 | `xml2ytd --in x.ytd.xml --out x.ytd [--gen legacy\|gen9]` | XML + DDS → `.ytd`, **read back** and compared texture by texture (`roundTrip`) |
-| `rpf-list --in x.rpf` | lists an RPF7 archive with CodeWalker's own reader (entry kinds, resource flags, SHA-256 of files) and loads every `.ytd` in it — the independent check on the skin toolkit's RPF writer |
+| `rpf-list --in x.rpf` | lists an RPF7 archive with CodeWalker's own reader (entry kinds, resource flags, SHA-256 of files) and loads every `.ytd` and `.ydr` in it (`ytds`, `ydrs` with bones and embedded textures) — the independent check on the skin toolkit's RPF writer |
+| `ydr-info --in x.ydr` | what a drawable is made of: resource version, skeleton (bone names, tags, parents), LODs, shaders with their texture parameters, textures it references and textures it embeds (weapon packs) |
+| `ytd-info --in x.ytd` | the textures of a dictionary (name, size, mips, format) (weapon packs) |
+| `game-weapons --game DIR --out weapons.json [--gen auto\|legacy\|gen9]` | scans a GTA V installation with CodeWalker's `RpfManager` (keys from the game's own executable): every weapon and component from `weapons*.meta` / `weaponcomponents*.meta` (title update > patch DLC > DLC > base), which `.ydr`/`.ytd`/`_hi.ydr`/`+hi.ytd` files exist, the attach bones, and the bones of each original weapon model. `mods/` is skipped. A test-only `--no-keys yes` skips key loading for unencrypted test archives |
 | `xml2ydr --in x.ydr.xml --out x.ydr [--gen legacy\|gen9]` | developer/test helper: CodeWalker drawable XML → binary `.ydr` (used to make the fixtures) |
 
 `xml2ypt` does not just write the file. It **loads the binary it just wrote with CodeWalker again** and compares
@@ -34,8 +37,9 @@ the structure (effects, emitters, particles, textures) with the XML. The reply c
 `roundTrip: { ok, mismatches[] }`. VFXForge refuses to export when `ok` is false: *"The file was NOT exported"*.
 
 > **Built the bridge before `.ydr` support?** Rebuild it (same command as below). An older DLL answers `ydr2glb` with
-> `unknown_command` and VFXForge tells you to rebuild. `version` reports `0.2.0` or later for a bridge that converts `.ydr`, and `0.3.0` or later for the weapon-skin commands
-> (`ytd2xml`, `xml2ytd`, `rpf-list`; see [`WEAPON_SKINS.md`](WEAPON_SKINS.md)).
+> `unknown_command` and VFXForge tells you to rebuild. `version` reports `0.2.0` or later for a bridge that converts `.ydr`, `0.3.0` or later for the weapon-skin commands
+> (`ytd2xml`, `xml2ytd`, `rpf-list`), and `0.4.0` or later for weapon packs (`ydr-info`, `ytd-info`, `game-weapons`, and `rpf-list` loading `.ydr`);
+> see [`WEAPON_SKINS.md`](WEAPON_SKINS.md).
 
 Protocol: one JSON object on the **last** line of stdout; diagnostics go to stderr; exit code 1 on failure
 (`{"ok":false,"code":"missing_texture","error":"…"}`).
@@ -122,6 +126,9 @@ gen9 cube) plus hostile inputs; **no real game `.ydr` (legacy or Enhanced) has b
 | `.ydr`: `this converter bridge is too old` | Rebuild `tools/ypt-bridge` and select the new DLL. |
 | `.ydr`: `unsupported_version` / `no_geometry` | Not a drawable (`.ydd`, `.yft`, `.ytd`… renamed), or none of its geometry is readable; the message lists why. |
 | `.ydr`: `the converter stopped without answering` | The converter crashed on the file (corrupt or deliberately malformed). Nothing was imported. |
-| skins: `this converter bridge is too old` | `pnpm skins` needs bridge 0.3.0+: rebuild `tools/ypt-bridge`. |
+| skins: `this converter bridge is too old` | `pnpm skins` needs bridge 0.3.0+ (weapon packs 0.4.0+): rebuild `tools/ypt-bridge`. |
+| Weapon Pack: `does not contain GTA5.exe` | Choose the folder that holds `GTA5.exe` (or `GTA5_Enhanced.exe`), not a subfolder. |
+| Weapon Pack: `keys_not_found` | CodeWalker could not derive the archive keys from the game's executable (an unsupported or modified executable). |
+| Weapon Pack: `No weapons.meta or weaponcomponents.meta could be read` | The archives that hold them could not be opened or parsed; the message and the scan notes list the files. |
 | skins: `xml2ytd` round-trip mismatch | CodeWalker read back different texture data than was written; the build is stopped and nothing is written. |
 | `dotnet … was not found` | Install the .NET 8 runtime or set the `dotnet` path. |

@@ -15,16 +15,29 @@ export type GameGen = 'legacy' | 'gen9';
 export const YTD_RESOURCE_VERSION: Record<GameGen, number> = { legacy: 13, gen9: 5 };
 
 /**
- * Dictionary file names: GTA asset names are lower-case, and the high-detail variants use `+hi`.
+ * RSC7 resource versions of a drawable (CodeWalker `YdrFile.GetVersion`: 165 legacy, 159 gen9; its reader also takes
+ * 154 as gen9).
+ */
+export const YDR_RESOURCE_VERSION: Record<GameGen, readonly number[]> = { legacy: [165], gen9: [159, 154] };
+
+/**
+ * Streamed file names: GTA asset names are lower-case. Texture dictionaries may carry a `+hi` suffix (FiveM's own list
+ * of game files has e.g. `zeno+hi.ytd`); high-detail weapon models are separate drawables named `<model>_hi.ydr`.
  * FiveM replaces the game asset whose name equals the file's base name, so the name must be exact.
  */
 export const DICTIONARY_FILE = /^[a-z0-9_]+(\+[a-z0-9_]+)?\.ytd$/;
+export const DRAWABLE_FILE = /^[a-z0-9_]+\.ydr$/;
 export const PACK_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
-const MAX_DICTIONARY_BYTES = 0xffffff - 1;
+/**
+ * FiveM's packfile reader keeps an entry's size in a 24-bit field (`vfs-core` `RagePackfile7::Entry::size`, returned
+ * as is by `GetLength`) and has no counterpart of CodeWalker's escape for resources of 0xFFFFFF bytes or more, so a
+ * file that large cannot be read back whole from a mod pack.
+ */
+export const MAX_STREAM_FILE_BYTES = 0xffffff - 1;
 
 export interface SkinDictionary {
-  /** e.g. `w_pi_pistol.ytd`. */
+  /** e.g. `w_pi_pistol.ytd` or `w_pi_pistol.ydr`. */
   fileName: string;
   bytes: Uint8Array;
 }
@@ -42,6 +55,42 @@ export class SkinPackError extends Error {
     super(`The skin pack cannot be built:\n- ${problems.join('\n- ')}`);
     this.name = 'SkinPackError';
   }
+}
+
+/** Checks one file to be streamed: a texture dictionary (.ytd) or a drawable (.ydr). */
+export function checkStreamFile(d: SkinDictionary, gen: GameGen): string[] {
+  return d.fileName.endsWith('.ydr') ? checkDrawable(d, gen) : checkDictionary(d, gen);
+}
+
+export function checkDrawable(d: SkinDictionary, gen: GameGen): string[] {
+  const problems: string[] = [];
+  if (!DRAWABLE_FILE.test(d.fileName)) {
+    problems.push(`"${d.fileName}": model names must be a lower-case GTA asset name ending in .ydr (e.g. w_pi_pistol.ydr or w_pi_pistol_hi.ydr).`);
+  }
+  if (d.bytes.length < 16 || readU32(d.bytes, 0) !== RSC7_MAGIC) {
+    problems.push(`"${d.fileName}" is not a compiled resource (no RSC7 header); it is not a .ydr.`);
+    return problems;
+  }
+  const version = resourceFlagsVersion(d.bytes);
+  if (!YDR_RESOURCE_VERSION[gen].includes(version)) {
+    const other = (Object.keys(YDR_RESOURCE_VERSION) as GameGen[]).find((g) => YDR_RESOURCE_VERSION[g].includes(version));
+    problems.push(
+      other
+        ? `"${d.fileName}" is a ${other} drawable (RSC7 v${version}) but the pack targets ${gen} (v${YDR_RESOURCE_VERSION[gen][0]}).`
+        : `"${d.fileName}" has RSC7 version ${version}; a drawable (.ydr) is v165 (legacy) or v159 (gen9).`,
+    );
+  }
+  if (d.bytes.length > MAX_STREAM_FILE_BYTES) problems.push(tooLarge(d));
+  return problems;
+}
+
+/** The version CodeWalker and FiveM take from the page flags (high nibbles), not the header's version field. */
+function resourceFlagsVersion(bytes: Uint8Array): number {
+  return ((readU32(bytes, 8) >>> 28) << 4) | (readU32(bytes, 12) >>> 28);
+}
+
+function tooLarge(d: SkinDictionary): string {
+  return `"${d.fileName}" is ${(d.bytes.length / (1024 * 1024)).toFixed(1)} MiB; a file in a FiveM mod pack must be under 16 MiB (FiveM reads mod archive entries with a 24-bit size). Reduce it (fewer LODs, smaller embedded textures) or ship it as a server resource.`;
 }
 
 export function checkDictionary(d: SkinDictionary, gen: GameGen): string[] {
@@ -64,7 +113,7 @@ export function checkDictionary(d: SkinDictionary, gen: GameGen): string[] {
         : `"${d.fileName}" has RSC7 version ${version}; a texture dictionary is v13 (legacy) or v5 (gen9).`,
     );
   }
-  if (d.bytes.length > MAX_DICTIONARY_BYTES) problems.push(`"${d.fileName}" is 16 MiB or larger, which an RPF entry cannot hold here.`);
+  if (d.bytes.length > MAX_STREAM_FILE_BYTES) problems.push(tooLarge(d));
   return problems;
 }
 
@@ -75,12 +124,12 @@ export function validatePackInput(input: SkinPackInput): string[] {
     problems.push(`Pack id "${input.id}" must be 1-48 lower-case letters, digits, "_" or "-", starting with a letter or digit.`);
   }
   problems.push(...validateMetadata(input.metadata));
-  if (input.dictionaries.length === 0) problems.push('Add at least one texture dictionary (.ytd).');
+  if (input.dictionaries.length === 0) problems.push('Add at least one texture dictionary (.ytd) or model (.ydr).');
   const seen = new Set<string>();
   for (const d of input.dictionaries) {
     if (seen.has(d.fileName)) problems.push(`"${d.fileName}" is in the pack twice.`);
     seen.add(d.fileName);
-    problems.push(...checkDictionary(d, gen));
+    problems.push(...checkStreamFile(d, gen));
   }
   return problems;
 }
@@ -89,16 +138,16 @@ function packNotes(input: SkinPackInput): SkinNote[] {
   const notes: SkinNote[] = [];
   const names = new Set(input.dictionaries.map((d) => d.fileName));
   for (const d of input.dictionaries) {
-    if (d.fileName.includes('+')) continue;
-    const hi = d.fileName.replace(/\.ytd$/, '+hi.ytd');
-    if (!names.has(hi)) {
-      notes.push({
-        level: 'info',
-        confidence: 'unverified',
-        subject: d.fileName,
-        message: `many GTA weapons also have a high-detail dictionary (${hi}) used up close; if this weapon has one, skin it too or the original texture can show in first person`,
-      });
-    }
+    if (!d.fileName.endsWith('.ytd') || d.fileName.includes('+')) continue;
+    const model = d.fileName.slice(0, -4);
+    if (names.has(`${model}.ydr`)) continue;
+    // Weapons have a separate high-detail drawable, <model>_hi.ydr (FiveM's list of game files, CodeWalker's Weapon.Init).
+    notes.push({
+      level: 'info',
+      confidence: 'unverified',
+      subject: d.fileName,
+      message: `if this weapon has a high-detail model (${model}_hi.ydr, drawn up close), whether it takes its textures from this dictionary is not known here; check the skin in first person`,
+    });
   }
   if ((input.gen ?? 'legacy') === 'gen9') {
     notes.push({
@@ -180,7 +229,7 @@ export function verifyModPack(bytes: Uint8Array, opts: { pureLevel?: PureLevel; 
       else if (entry.kind !== 'resource') p.push('stored as a plain file, not as a resource entry (the game streams resources)');
       else {
         const data = readRpfFileByPath(archive, o.file)!;
-        if (o.fileName.endsWith('.ytd')) p.push(...checkDictionary({ fileName: o.fileName, bytes: data }, opts.gen ?? 'legacy'));
+        if (o.fileName.endsWith('.ytd') || o.fileName.endsWith('.ydr')) p.push(...checkStreamFile({ fileName: o.fileName, bytes: data }, opts.gen ?? 'legacy'));
       }
       dictionaries.push({ file: o.file, asset: o.asset, problems: p });
       problems.push(...p.map((x) => `${o.file}: ${x}`));
@@ -223,8 +272,8 @@ export function buildModPackReadme(input: SkinPackInput, notes: readonly SkinNot
     noteLines,
     '',
     'Built with VFXForge. Verified offline: the archive structure, the assembly.xml rules FiveM enforces, and (when the',
-    'CodeWalker bridge was available) that CodeWalker reads the archive and every texture dictionary in it.',
-    'Not verifiable offline: how the textures look in game. Check it in game before sharing.',
+    'CodeWalker bridge was available) that CodeWalker reads the archive and every file in it.',
+    'Not verifiable offline: how it looks in game. Check it in game before sharing.',
     '',
   ].join('\r\n');
 }
@@ -275,6 +324,6 @@ export function buildStreamResource(input: SkinPackInput): StreamResource {
   for (const d of input.dictionaries) files.set(`${input.id}/stream/${d.fileName}`, d.bytes);
   const fixed = new Date(Date.UTC(2020, 0, 1));
   const entries: Record<string, [Uint8Array, { mtime: Date; level: 0 | 6 }]> = {};
-  for (const path of [...files.keys()].sort()) entries[path] = [files.get(path)!, { mtime: fixed, level: path.endsWith('.ytd') ? 0 : 6 }];
+  for (const path of [...files.keys()].sort()) entries[path] = [files.get(path)!, { mtime: fixed, level: /\.y(td|dr)$/.test(path) ? 0 : 6 }];
   return { files, zip: zipSync(entries) };
 }

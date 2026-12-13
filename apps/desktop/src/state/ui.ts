@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-export type Mode = 'sprite' | 'particles' | 'weapon';
+/** `pack` is the weapon pack screen: it does not edit the project, it builds a FiveM mod pack from model files. */
+export type Mode = 'sprite' | 'particles' | 'weapon' | 'pack';
 export type Theme = 'dark' | 'light';
 export type Selection =
   | { kind: 'none' }

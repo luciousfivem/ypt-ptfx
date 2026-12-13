@@ -20,6 +20,8 @@ export function useShortcuts(): void {
       const key = e.key.toLowerCase();
       const inField = typing(e.target);
       const dialogOpen = ui.dialog !== 'none';
+      // the weapon pack screen covers the project: nothing may edit it unseen (saving and dialogs still work)
+      const projectHidden = ui.mode === 'pack';
 
       if (mod) {
         if (key === 's') {
@@ -37,14 +39,14 @@ export function useShortcuts(): void {
         } else if (key === 'e') {
           e.preventDefault();
           ui.openDialog('export');
-        } else if (key === 'z' && !inField && !dialogOpen) {
+        } else if (key === 'z' && !inField && !dialogOpen && !projectHidden) {
           e.preventDefault();
           if (e.shiftKey) useProject.getState().redo();
           else useProject.getState().undo();
-        } else if (key === 'y' && !inField && !dialogOpen) {
+        } else if (key === 'y' && !inField && !dialogOpen && !projectHidden) {
           e.preventDefault();
           useProject.getState().redo();
-        } else if (key === 'd' && !inField && !dialogOpen) {
+        } else if (key === 'd' && !inField && !dialogOpen && !projectHidden) {
           const sel = ui.selection;
           if (sel.kind === 'emitter') {
             e.preventDefault();
@@ -54,6 +56,7 @@ export function useShortcuts(): void {
         return;
       }
       if (inField || dialogOpen || e.altKey) return;
+      if (projectHidden && !['1', '2', '3', '4', '?'].includes(key)) return;
 
       switch (key) {
         case ' ':
@@ -85,6 +88,9 @@ export function useShortcuts(): void {
           break;
         case '3':
           ui.setMode('weapon');
+          break;
+        case '4':
+          ui.setMode('pack');
           break;
         case '?':
           ui.openDialog('shortcuts');

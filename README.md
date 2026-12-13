@@ -22,9 +22,11 @@ ready-to-run FiveM resource with Lua.
   simulation that mirrors the generated script, auto-scaling quality.
 * **Export**: `.ypt.xml` → binary `.ypt` through CodeWalker **with a read-back check**, DDS textures, `fxmanifest.lua`, `config.lua`,
   `client.lua` (+ optional validated server relay), README with fidelity report — or a clearly-labelled source-only package.
-* **Weapon skins** (`pnpm skins`, command line): replace textures in a weapon's `.ytd` and pack them as a **client-side
-  FiveM mod** (`mods/<name>.rpf` with `assembly.xml`) or a server resource. Every pack is checked against a re-enactment
-  of FiveM's mod loader and read back by CodeWalker — [`docs/WEAPON_SKINS.md`](docs/WEAPON_SKINS.md).
+* **Weapon packs** (*Weapon Pack* screen on the desktop app, or `pnpm skins`): pick your own `.ydr` weapon model and
+  attachment models, choose which game models they replace (read from your GTA V folder), and save a **client-side
+  FiveM mod** (`mods/<name>.rpf` with `assembly.xml`). Texture-only skins (replace textures in a weapon's `.ytd`) work
+  from the command line, as a mod or a server resource. Every pack is checked against a re-enactment of FiveM's mod
+  loader and read back by CodeWalker — [`docs/WEAPON_SKINS.md`](docs/WEAPON_SKINS.md).
 * Undo/redo, autosave & crash recovery, project bundles, preset sharing, shortcuts, dark and light themes.
 
 ## What it is honest about
@@ -61,7 +63,7 @@ FFmpeg is found via Settings → Tools, next to the app, or `PATH`.
 | [Architecture](docs/ARCHITECTURE.md) | pipeline, packages, security, where honesty is enforced |
 | [Status](docs/STATUS.md) | verified vs unverified, limitations, test inventory |
 | [YPT bridge](docs/YPT_BRIDGE.md) | building the CodeWalker converter (binary `.ypt`, `.ydr` import) |
-| [Weapon skins](docs/WEAPON_SKINS.md) | client-side `.rpf` skin packs: workflow, what FiveM accepts, limits |
+| [Weapon skins and models](docs/WEAPON_SKINS.md) | client-side `.rpf` packs (model replacement and texture skins): workflow, what FiveM accepts, limits |
 | [In-game checklist](docs/FIVEM_TEST_CHECKLIST.md) | what only the game can confirm |
 | [Development](docs/DEVELOPMENT.md) | build, test, package |
 | [YPT format notes](docs/research/ypt-format.md) | researched facts and their sources |

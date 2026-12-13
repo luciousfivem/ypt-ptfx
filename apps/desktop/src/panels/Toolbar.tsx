@@ -1,4 +1,4 @@
-import { Box, ChevronDown, Download, FilePlus2, FolderOpen, HelpCircle, Moon, PackageCheck, Redo2, Save, Settings, Sparkles, Sun, Undo2, Upload, Wand2, Film } from 'lucide-react';
+import { Box, ChevronDown, Download, FilePlus2, FolderOpen, HelpCircle, Moon, Package, PackageCheck, Redo2, Save, Settings, Sparkles, Sun, Undo2, Upload, Wand2, Film } from 'lucide-react';
 import { Button, IconButton, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../components/ui';
 import { cn } from '../lib/cn';
 import { openBundle, pickAndImport, saveBundle, saveProject } from '../services/actions';
@@ -9,6 +9,7 @@ const MODES: Array<{ mode: Mode; label: string; icon: typeof Film; key: string }
   { mode: 'sprite', label: 'Sprite Editor', icon: Film, key: '1' },
   { mode: 'particles', label: 'Particle Editor', icon: Wand2, key: '2' },
   { mode: 'weapon', label: 'Weapon Preview', icon: Box, key: '3' },
+  { mode: 'pack', label: 'Weapon Pack', icon: Package, key: '4' },
 ];
 
 export function Toolbar() {
@@ -65,10 +66,12 @@ export function Toolbar() {
             title={`${label} (${key})`}
             onClick={() => setMode(m)}
             data-testid={`mode-${m}`}
-            className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-[12px] font-medium transition-colors', mode === m ? 'bg-accent text-white' : 'text-muted hover:text-fg')}
+            aria-label={label}
+            className={cn('flex h-7 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 text-[12px] font-medium transition-colors', mode === m ? 'bg-accent text-white' : 'text-muted hover:text-fg')}
           >
             <Icon className="size-3.5" aria-hidden />
-            <span className="hidden md:inline">{label}</span>
+            {/* four workspaces: labels only where they fit beside the project name */}
+            <span className="hidden xl:inline">{label}</span>
           </button>
         ))}
       </nav>

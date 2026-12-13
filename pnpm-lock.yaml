@@ -80,6 +80,9 @@ importers:
       '@vfxforge/particles':
         specifier: workspace:*
         version: link:../../packages/particles
+      '@vfxforge/skins':
+        specifier: workspace:*
+        version: link:../../packages/skins
       '@vfxforge/ypt':
         specifier: workspace:*
         version: link:../../packages/ypt

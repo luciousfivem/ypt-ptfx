@@ -7,12 +7,21 @@
  *   skins build   <skin.json> [--out <folder>]        build <id>.rpf (client-side mod pack) [+ server resource]
  *   skins verify  <pack.rpf> [--pure-level 0|1|2] [--gen legacy|gen9]
  *
+ * Weapon packs (replace a weapon's model and its attachments' models with your own .ydr files):
+ *   skins game        <gta-folder> [--out weapons.json]  read the weapons, attachments, model files and bones from the game
+ *   skins weapons     <weapons.json> [WEAPON_NAME]       list the weapons, or one weapon's attachments and target files
+ *   skins init-weapon [weapon.json]                      write a weapon pack project template
+ *   skins weapon      <weapon.json> [--out <folder>]     build <id>.rpf
+ *
  * Common options: --bridge <vfxforge-ypt-bridge.dll>  --dotnet <dotnet executable>
  */
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { resolveBridge, type BridgeConfig } from './bridge';
 import { buildSkinProject, inspectDictionary, projectTemplate, verifyPackFile } from './pipeline';
+import { scanGameWeapons } from './weapon';
+import { buildWeaponProject, loadCatalog, weaponProjectTemplate } from './weapon-project';
+import { replaceableWeapons, weaponAttachments, weaponLabel } from '../weapon';
 
 const USAGE = `VFXForge weapon skins
 
@@ -21,6 +30,14 @@ const USAGE = `VFXForge weapon skins
   skins build   <skin.json> [--out <folder>]      Build the client-side mod pack (<id>.rpf) — default folder: dist/<id> next to skin.json
   skins verify  <pack.rpf> [--pure-level 0|1|2] [--gen legacy|gen9]
                                                   Check a pack the way FiveM loads it (+ CodeWalker when available)
+
+Weapon packs (your own .ydr models in place of a weapon's and its attachments'):
+  skins game        <gta-folder> [--out weapons.json] [--gen auto|legacy|gen9]
+                                                  Read every weapon, attachment, model file and attach bone from your game
+  skins weapons     <weapons.json> [WEAPON_NAME]  List the weapons, or one weapon's attachments and the files they replace
+  skins init-weapon [weapon.json]                 Write a weapon pack project template to edit
+  skins weapon      <weapon.json> [--out <folder>]
+                                                  Check and build the pack (<id>.rpf) — default folder: dist/<id> next to weapon.json
 
 Options: --bridge <path to vfxforge-ypt-bridge.dll>  --dotnet <dotnet executable>
 The bridge (CodeWalker) is needed to read and rebuild .ytd files; see docs/YPT_BRIDGE.md.`;
@@ -138,9 +155,75 @@ function main(argv: string[]): number {
       for (const i of s.ignored) console.log(`  ignored ${i.source}: ${i.reason}`);
       for (const w of s.warnings) console.log(`  warning: ${w}`);
       for (const p of [...r.problems, ...r.codewalkerProblems]) console.log(`  problem: ${p}`);
-      console.log(r.codewalker ? `CodeWalker: read ${r.codewalker.entryCount} entries, ${r.codewalker.ytds.filter((y) => y.ok).length}/${r.codewalker.ytds.length} dictionaries load` : 'CodeWalker: not run (bridge not available)');
+      const cw = r.codewalker;
+      if (cw) {
+        const loaded = [`${cw.ytds.filter((y) => y.ok).length}/${cw.ytds.length} dictionaries load`];
+        if (cw.ydrs) loaded.push(`${cw.ydrs.filter((y) => y.ok).length}/${cw.ydrs.length} models load`);
+        console.log(`CodeWalker: read ${cw.entryCount} entries, ${loaded.join(', ')}`);
+      } else console.log('CodeWalker: not run (bridge not available)');
       console.log(r.ok ? 'OK' : 'NOT OK');
       return r.ok ? 0 : 2;
+    }
+    case 'game': {
+      allowOnly(flags, ['bridge', 'dotnet', 'out', 'gen']);
+      if (positional.length !== 1) throw new Error('Usage: skins game <gta-folder> [--out weapons.json] [--gen auto|legacy|gen9]');
+      const gen = flags.get('gen') ?? 'auto';
+      if (gen !== 'auto' && gen !== 'legacy' && gen !== 'gen9') throw new Error('--gen must be auto, legacy or gen9.');
+      const { bridge } = bridgeFrom(flags, true);
+      const out = userPath(flags.get('out') ?? 'weapons.json');
+      console.log(`Reading ${positional[0]} (every archive; this takes a few minutes on a full install)…`);
+      const { catalog } = scanGameWeapons(bridge!, userPath(positional[0]!), out, { gen });
+      const weapons = replaceableWeapons(catalog);
+      console.log(`${catalog.gen === 'gen9' ? 'Enhanced' : 'Legacy'} game: ${weapons.length} weapons with a model, ${catalog.components.filter((c) => c.model && c.files?.ydr).length} attachments with a model, ${catalog.scannedArchives} archives read.`);
+      for (const w of [...catalog.warnings, ...catalog.archiveErrors]) console.log(`  note: ${w}`);
+      console.log(`Wrote ${out}. Next: "skins weapons ${flags.get('out') ?? 'weapons.json'}" to see what can be replaced.`);
+      return 0;
+    }
+    case 'weapons': {
+      allowOnly(flags, []);
+      if (positional.length < 1 || positional.length > 2) throw new Error('Usage: skins weapons <weapons.json> [WEAPON_NAME]');
+      const catalog = loadCatalog(userPath(positional[0]!));
+      const name = positional[1]?.toUpperCase();
+      if (!name) {
+        printTable(
+          ['weapon', 'model', 'close-up', 'attachments'],
+          replaceableWeapons(catalog)
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .map((w) => [w.name, `${w.model}.ydr`, w.files?.hiYdr ? `${w.model}_hi.ydr` : '-', String(weaponAttachments(catalog, w).replaceable.length)]),
+        );
+        return 0;
+      }
+      const w = catalog.weapons.find((x) => x.name === name);
+      if (!w || !w.model) throw new Error(`${name} is not a weapon with a model in this list.`);
+      const a = weaponAttachments(catalog, w);
+      console.log(`${weaponLabel(w.name)} (${w.name}) replaces ${[`${w.model}.ydr`, ...(w.files?.hiYdr ? [`${w.model}_hi.ydr`] : []), ...(w.files?.ytd ? [`${w.model}.ytd (optional)`] : [])].join(', ')}`);
+      if (w.bones) console.log(`  bones of the game model: ${w.bones.join(', ')}`);
+      if (a.replaceable.length) {
+        console.log('');
+        printTable(['attachment', 'kind', 'bone', 'replaces'], a.replaceable.map((x) => [x.component.name, x.component.type.replace(/^CWeaponComponent|Info$/g, '') || 'Component', x.bone, `${x.component.model}.ydr`]));
+      }
+      if (a.withoutModel.length) console.log(`\n  ${a.withoutModel.length} more component(s) have no model of their own and cannot be replaced: ${a.withoutModel.join(', ')}`);
+      return 0;
+    }
+    case 'init-weapon': {
+      allowOnly(flags, []);
+      const file = userPath(positional[0] ?? 'weapon.json');
+      if (existsSync(file)) throw new Error(`${file} already exists; not overwriting it.`);
+      writeFileSync(file, JSON.stringify(weaponProjectTemplate(), null, 2) + '\n');
+      console.log(`Wrote ${file}. Set "weapon" (see "skins weapons"), point "main.model" at your .ydr, then "skins weapon".`);
+      return 0;
+    }
+    case 'weapon': {
+      allowOnly(flags, ['bridge', 'dotnet', 'out']);
+      if (positional.length !== 1) throw new Error('Usage: skins weapon <weapon.json> [--out <folder>]');
+      const projectFile = userPath(positional[0]!);
+      const { bridge } = bridgeFrom(flags, true);
+      const outDir = flags.has('out') ? userPath(flags.get('out')!) : resolve(dirname(projectFile), 'dist', peekProjectId(projectFile));
+      const report = buildWeaponProject(projectFile, { outDir, bridge: bridge!, log: (l) => console.log(`  ${l}`) });
+      console.log(`\nBuilt ${report.pack.file} (${report.pack.bytes} bytes) in ${outDir}`);
+      console.log(`  CodeWalker ${report.codewalker.core} read the archive and every file in it.`);
+      console.log(`\nInstall: copy ${report.pack.file} to %localappdata%\\FiveM\\FiveM.app\\mods\\ — works on servers with sv_pureLevel 0. See README.txt.`);
+      return 0;
     }
     default:
       throw new Error(`Unknown command "${command}".\n\n${USAGE}`);

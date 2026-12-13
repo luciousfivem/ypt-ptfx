@@ -16,10 +16,11 @@ import {
   readDonorYtdXml,
   simulateFiveMModLoader,
   validateMetadata,
+  validatePackInput,
   verifyModPack,
   type ReplacementSource,
 } from '../src';
-import { DONOR_XML, META, assembly, fakeYtd, gradient, packInput, rawPack } from './helpers';
+import { DONOR_XML, META, assembly, fakeYdr, fakeYtd, gradient, packInput, rawPack } from './helpers';
 
 describe('assembly.xml', () => {
   it('derives a stable, well-formed GUID per pack id', () => {
@@ -247,18 +248,27 @@ describe('mod pack', () => {
     expect(buildModPack(packInput()).bytes).toEqual(buildModPack(packInput()).bytes);
   });
 
-  it('reminds about the +hi dictionary only when it is missing', () => {
-    expect(buildModPack(packInput()).notes.map((n) => n.message).join()).toMatch(/w_pi_pistol\+hi\.ytd/);
-    const both = buildModPack(
+  it('notes the open question about the _hi model only for a texture-only pack', () => {
+    expect(buildModPack(packInput()).notes.map((n) => n.message).join()).toMatch(/w_pi_pistol_hi\.ydr/);
+    const withModel = buildModPack(
       packInput({
         dictionaries: [
           { fileName: 'w_pi_pistol.ytd', bytes: fakeYtd() },
-          { fileName: 'w_pi_pistol+hi.ytd', bytes: fakeYtd() },
+          { fileName: 'w_pi_pistol.ydr', bytes: fakeYdr() },
         ],
       }),
     );
-    expect(both.notes).toEqual([]);
-    expect(both.simulation.streamingOverrides.map((o) => o.asset).sort()).toEqual(['w_pi_pistol', 'w_pi_pistol+hi']);
+    expect(withModel.notes).toEqual([]);
+    expect(withModel.simulation.streamingOverrides.map((o) => o.fileName).sort()).toEqual(['w_pi_pistol.ydr', 'w_pi_pistol.ytd']);
+  });
+
+  it('checks drawables like dictionaries: name, RSC7 header, version from the page flags', () => {
+    const bad = (fileName: string, bytes: Uint8Array) => validatePackInput(packInput({ dictionaries: [{ fileName, bytes }] })).join('\n');
+    expect(bad('w_pi_pistol.ydr', fakeYdr())).toBe('');
+    expect(bad('W_PI_PISTOL.ydr', fakeYdr())).toMatch(/lower-case GTA asset name ending in .ydr/);
+    expect(bad('w_pi_pistol.ydr', fakeYtd())).toMatch(/RSC7 version 13; a drawable/);
+    expect(bad('w_pi_pistol.ydr', fakeYdr(159))).toMatch(/gen9 drawable \(RSC7 v159\) but the pack targets legacy/);
+    expect(bad('w_pi_pistol.ydr', new Uint8Array(40))).toMatch(/not a compiled resource/);
   });
 
   it.each([

@@ -2,6 +2,11 @@ import { UploadCloud } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { importFiles } from '../services/actions';
 import { maybeSvc } from '../services/app';
+import { toast, useUi } from '../state/ui';
+
+/** The weapon pack screen covers the project, so a drop there would import into something the user cannot see. */
+const coveredByPack = () => useUi.getState().mode === 'pack';
+const refuseOnPack = () => toast('info', 'Dropped files go into the project. On the Weapon Pack screen, use the Choose buttons.');
 
 /** Window-wide drag & drop import. Files are validated by content in the platform layer, never by extension. */
 export function DropOverlay() {
@@ -12,7 +17,7 @@ export function DropOverlay() {
     if (platform?.onFilesDropped) {
       let off: (() => void) | undefined;
       let dead = false;
-      void platform.onFilesDropped((paths) => void importFiles(paths), setActive).then((u) => (dead ? u() : (off = u)));
+      void platform.onFilesDropped((paths) => (coveredByPack() ? refuseOnPack() : void importFiles(paths)), (a) => setActive(a && !coveredByPack())).then((u) => (dead ? u() : (off = u)));
       return () => {
         dead = true;
         off?.();
@@ -23,7 +28,7 @@ export function DropOverlay() {
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       depth++;
-      setActive(true);
+      setActive(!coveredByPack());
     };
     const leave = (e: DragEvent) => {
       if (!hasFiles(e)) return;
@@ -39,7 +44,10 @@ export function DropOverlay() {
       depth = 0;
       setActive(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
-      if (files.length) void importFiles(files);
+      if (files.length) {
+        if (coveredByPack()) refuseOnPack();
+        else void importFiles(files);
+      }
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragleave', leave);

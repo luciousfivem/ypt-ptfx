@@ -100,3 +100,14 @@ export const DONOR_XML = `<?xml version="1.0" encoding="UTF-8"?>
  </Item>
 </TextureDictionary>
 `;
+
+/** Bytes that pass as a compiled drawable header (RSC7; the version is in the page flags like the game writes it). */
+export function fakeYdr(version = 165, payload = 64): Uint8Array {
+  const b = new Uint8Array(16 + payload);
+  writeU32(b, 0, 0x37435352);
+  writeU32(b, 4, version);
+  writeU32(b, 8, (((version >> 4) & 0xf) << 28) | 0x10);
+  writeU32(b, 12, ((version & 0xf) << 28) | 0x20);
+  for (let i = 16; i < b.length; i++) b[i] = (i * 7) & 0xff;
+  return b;
+}

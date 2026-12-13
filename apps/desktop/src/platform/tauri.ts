@@ -13,8 +13,9 @@ import { checkIntegrity, createAsset, parseProject, sanitizeFilename, type Asset
 import type { ConvertResult, ConvertService } from '@vfxforge/export';
 import { decodePng, sha256Hex, sniffBytes, type RgbaImage } from '@vfxforge/media';
 import { generateSpriteFrames } from '@vfxforge/particles';
+import { DrawableInfoSchema, TextureDictionaryInfoSchema, parseWeaponCatalog, type WeaponCatalog } from '@vfxforge/skins';
 import { unzipSync, zipSync } from 'fflate';
-import type { ConverterStatus, ExtractOptions, FrameService, PickFilter, Platform, PlatformFeatures, ProjectStore, ProjectSummary, ToolPaths, ToolsApi, ToolsStatus } from './types';
+import type { ConverterStatus, ExtractOptions, FrameService, InspectedWeaponFile, PickFilter, Platform, PlatformFeatures, ProjectStore, ProjectSummary, ToolPaths, ToolsApi, ToolsStatus, WeaponPackApi } from './types';
 import { packWire, unpackWire } from './wire';
 import { bitmapFrom, extractAnimated, hasTransparency, imageDataOf, targetSize } from './web-media';
 
@@ -144,6 +145,39 @@ function mediaInfoFrom(r: RustMediaInfo): MediaInfo {
   };
 }
 
+/**
+ * The shell's reply to `weapon_inspect_file`: wire message `{ kind, name, info }` + the bytes the bridge read.
+ * Validated here: the description comes from another program.
+ */
+export function inspectedWeaponFile(reply: Uint8Array): InspectedWeaponFile {
+  const { json, blobs } = unpackWire<{ kind?: unknown; name?: unknown; info?: unknown }>(reply);
+  const bytes = blobs[0];
+  if (!bytes || typeof json.name !== 'string') throw new Error('The desktop core returned an incomplete file description.');
+  const name = json.name.slice(0, 260);
+  const bad = (what: string, issue: string | undefined) => new Error(`The converter bridge described ${what} in an unexpected format${issue ? ` (${issue})` : ''}. Rebuild tools/ypt-bridge.`);
+  if (json.kind === 'drawable') {
+    const info = DrawableInfoSchema.safeParse(json.info);
+    if (!info.success) throw bad(name, info.error.issues[0]?.message);
+    return { kind: 'drawable', file: { name, bytes: bytes.slice(), info: info.data } };
+  }
+  if (json.kind === 'textureDictionary') {
+    const info = TextureDictionaryInfoSchema.safeParse(json.info);
+    if (!info.success) throw bad(name, info.error.issues[0]?.message);
+    return { kind: 'textureDictionary', file: { name, bytes: bytes.slice(), info: info.data } };
+  }
+  throw new Error(`"${name}" is neither a model (.ydr) nor a texture dictionary (.ytd).`);
+}
+
+const parseCatalogText = (text: string): WeaponCatalog => {
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw new Error('The saved weapon list is damaged. Scan the game again.');
+  }
+  return parseWeaponCatalog(json);
+};
+
 /* ----------------------------------------------------------------- platform */
 
 export interface TauriPlatformOptions {
@@ -164,6 +198,38 @@ export async function createTauriPlatform(opts: TauriPlatformOptions): Promise<P
   };
 
   const assetBytes = (asset: Asset) => callBytes('read_asset', { projectId: pid(), relPath: asset.file });
+
+  const weapons: WeaponPackApi = {
+    async pickGameFolder() {
+      const picked = await openDialog({ directory: true, multiple: false, title: 'Choose your GTA V folder (the one with GTA5.exe)' });
+      return typeof picked === 'string' ? picked : null;
+    },
+    async inspectFile(path) {
+      return inspectedWeaponFile(await callBytes('weapon_inspect_file', { path }));
+    },
+    async scanGame(gameDir, signal) {
+      if (signal?.aborted) throw new DOMException('Scan cancelled', 'AbortError');
+      const jobId = `scan-${Date.now().toString(36)}-${++jobCounter}`;
+      const onAbort = () => void call('cancel_job', { jobId }).catch(() => undefined);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      try {
+        return parseCatalogText(await call<string>('weapon_scan_game', { jobId, gameDir }));
+      } finally {
+        signal?.removeEventListener('abort', onAbort);
+      }
+    },
+    async cachedCatalog() {
+      const text = await call<string | null>('weapon_cached_catalog');
+      return text === null ? null : parseCatalogText(text);
+    },
+    async readPack(bytes) {
+      try {
+        return await invoke<unknown>('weapon_verify_pack', bytes);
+      } catch (e) {
+        throw toError(e);
+      }
+    },
+  };
 
   /* ---- frames ---- */
   class DesktopFrames implements FrameService {
@@ -342,6 +408,7 @@ export async function createTauriPlatform(opts: TauriPlatformOptions): Promise<P
       return status.bridge.available ? converter : null;
     },
     tools: toolsApi,
+    weapons,
 
     async refresh() {
       status = await call<ToolsStatus>('tool_status');

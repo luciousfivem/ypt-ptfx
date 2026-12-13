@@ -8,6 +8,8 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const MIN_BRIDGE_VERSION = '0.3.0';
+/** ydr-info, ytd-info, game-weapons (weapon packs). */
+export const MIN_WEAPON_BRIDGE_VERSION = '0.4.0';
 
 export interface BridgeConfig {
   dll: string;
@@ -71,7 +73,7 @@ export function runBridge(cfg: BridgeConfig, args: string[]): Record<string, unk
   }
   if (reply.ok !== true && typeof reply.code === 'string') {
     if (reply.code === 'unknown_command') {
-      throw new BridgeError('bridge_too_old', `This converter bridge is too old for weapon skins (needs ${MIN_BRIDGE_VERSION}+). Rebuild tools/ypt-bridge.`);
+      throw new BridgeError('bridge_too_old', `This converter bridge is too old for this command (weapon skins need ${MIN_BRIDGE_VERSION}+, weapon packs ${MIN_WEAPON_BRIDGE_VERSION}+). Rebuild tools/ypt-bridge.`);
     }
     throw new BridgeError(reply.code, String(reply.error ?? 'conversion failed'));
   }

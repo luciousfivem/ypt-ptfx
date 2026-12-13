@@ -3,6 +3,7 @@ import { createImage, encodePng, sha256Hex } from '@vfxforge/media';
 import { zipSync } from 'fflate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { packWire, unpackWire } from '../src/platform/wire';
+import { catalog } from '../../../packages/skins/test/weapon-fixtures';
 
 type Handler = (args: unknown) => unknown | Promise<unknown>;
 const fake = vi.hoisted(() => ({
@@ -389,5 +390,86 @@ describe('files', () => {
     expect(dialogFilters([], [])).toBeUndefined();
     expect(dialogFilters([], undefined)).toBeUndefined();
     expect(dialogFilters([], [{ name: '', extensions: ['ydr'] }])).toEqual([{ name: 'Files', extensions: ['ydr'] }]);
+  });
+});
+
+describe('weapon packs through the desktop core', () => {
+  const info = { name: 'my_gun', bytes: 4, gen: 'legacy', resourceVersion: 165, hasSkeleton: true, bones: [{ name: 'gun_root', tag: 0, parent: -1 }], lods: ['high'], referencedTextures: [], embeddedTextures: [], warnings: [] };
+  const catalogText = JSON.stringify(catalog());
+
+  it('a picked file comes back with what CodeWalker read in it and exactly its bytes; malformed descriptions are refused', async () => {
+    const bytes = new Uint8Array([0x52, 0x53, 0x43, 0x37]);
+    on('weapon_inspect_file', () => buf(packWire({ kind: 'drawable', name: 'my_gun.ydr', info }, [bytes])));
+    const p = await make();
+    const r = await p.weapons!.inspectFile('C:\\mods\\my_gun.ydr');
+    expect(fake.calls.at(-1)).toEqual({ cmd: 'weapon_inspect_file', args: { path: 'C:\\mods\\my_gun.ydr' } });
+    expect(r.kind).toBe('drawable');
+    expect(r.file.name).toBe('my_gun.ydr');
+    expect([...r.file.bytes]).toEqual([...bytes]);
+    expect(r.kind === 'drawable' && r.file.info.bones[0]!.name).toBe('gun_root');
+
+    on('weapon_inspect_file', () => buf(packWire({ kind: 'drawable', name: 'x.ydr', info: { ...info, bones: 'many' } }, [bytes])));
+    await expect(p.weapons!.inspectFile('/x.ydr')).rejects.toThrow(/described x\.ydr in an unexpected format.*Rebuild tools\/ypt-bridge/);
+    on('weapon_inspect_file', () => buf(packWire({ kind: 'clip', name: 'x.ycd', info }, [bytes])));
+    await expect(p.weapons!.inspectFile('/x.ycd')).rejects.toThrow(/neither a model \(\.ydr\) nor a texture dictionary/);
+    on('weapon_inspect_file', () => buf(packWire({ kind: 'drawable', name: 'x.ydr', info }, [])));
+    await expect(p.weapons!.inspectFile('/x.ydr')).rejects.toThrow(/incomplete/);
+  });
+
+  it('a scan returns the validated catalog and is cancelled through cancel_job', async () => {
+    const p = await make();
+    on('weapon_scan_game', () => catalogText);
+    const c = await p.weapons!.scanGame('C:\\Games\\GTAV');
+    expect(c.weapons.map((w) => w.name)).toContain('WEAPON_TESTPISTOL');
+    const args = fake.calls.find((x) => x.cmd === 'weapon_scan_game')!.args as { jobId: string; gameDir: string };
+    expect(args.gameDir).toBe('C:\\Games\\GTAV');
+    expect(args.jobId).toMatch(/^scan-[a-z0-9]+-\d+$/);
+
+    let release: (v: unknown) => void = () => undefined;
+    on('weapon_scan_game', () => new Promise((resolve) => (release = resolve)));
+    const cancelled: unknown[] = [];
+    on('cancel_job', (a) => {
+      cancelled.push(a);
+      release(Promise.reject({ code: 'cancelled', message: 'Operation cancelled' }));
+      return true;
+    });
+    const ctl = new AbortController();
+    const running = p.weapons!.scanGame('C:\\Games\\GTAV', ctl.signal);
+    await vi.waitFor(() => expect(fake.calls.filter((x) => x.cmd === 'weapon_scan_game')).toHaveLength(2));
+    ctl.abort();
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    const second = fake.calls.filter((x) => x.cmd === 'weapon_scan_game')[1]!.args as { jobId: string };
+    expect(cancelled).toEqual([{ jobId: second.jobId }]);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await expect(p.weapons!.scanGame('C:\\Games\\GTAV', aborted.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('the cached catalog is null before any scan and is validated like a fresh one', async () => {
+    const p = await make();
+    on('weapon_cached_catalog', () => null);
+    expect(await p.weapons!.cachedCatalog()).toBeNull();
+    on('weapon_cached_catalog', () => catalogText);
+    expect((await p.weapons!.cachedCatalog())!.gen).toBe('legacy');
+    on('weapon_cached_catalog', () => '{"format":"something else"}');
+    await expect(p.weapons!.cachedCatalog()).rejects.toThrow(/weapon list is not valid.*Scan the game again/);
+    on('weapon_cached_catalog', () => '{not json');
+    await expect(p.weapons!.cachedCatalog()).rejects.toThrow(/damaged\. Scan the game again/);
+  });
+
+  it('a finished pack goes to CodeWalker as the raw body; the game folder dialog asks for a directory', async () => {
+    const p = await make();
+    let body: unknown = null;
+    on('weapon_verify_pack', (b) => ((body = b), { ok: true }));
+    const pack = new Uint8Array([1, 2, 3]);
+    expect(await p.weapons!.readPack(pack)).toEqual({ ok: true });
+    expect(body).toBe(pack);
+
+    fake.dialogOpen = 'C:\\Games\\GTAV';
+    expect(await p.weapons!.pickGameFolder()).toBe('C:\\Games\\GTAV');
+    expect(fake.dialogOpenOptions).toMatchObject({ directory: true, multiple: false });
+    fake.dialogOpen = null;
+    expect(await p.weapons!.pickGameFolder()).toBeNull();
   });
 });

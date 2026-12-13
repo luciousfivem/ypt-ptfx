@@ -184,7 +184,7 @@ export const SHORTCUTS: Array<[string, string]> = [
   ['R', 'Reload'],
   ['Home', 'Restart the preview'],
   ['W / E', 'Gizmo: move / rotate'],
-  ['1 / 2 / 3', 'Sprite editor / particle editor / weapon preview'],
+  ['1 / 2 / 3 / 4', 'Sprite editor / particle editor / weapon preview / weapon pack'],
   ['Delete', 'Delete the selected layer or attachment point'],
   ['Ctrl+D', 'Duplicate the selected emitter'],
   ['?', 'This list'],

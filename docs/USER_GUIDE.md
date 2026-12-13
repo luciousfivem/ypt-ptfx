@@ -20,6 +20,7 @@ those effects on a weapon, and exports a **FiveM resource** (`.ypt` + textures +
 | **Sprite Editor** (1) | Frames: extraction, background removal, colour, the atlas, per-frame holds/order, PNG/DDS output |
 | **Particle Editor** (2) | Emitters: emission, shape, look, physics, flipbook, placement; curves and gradients |
 | **Weapon Preview** (3) | The weapon: built-in stand-ins or your own GLB/glTF/OBJ/FBX (or a GTA V `.ydr` on the desktop app), attachment points with a move/rotate gizmo, environments |
+| **Weapon Pack** (4, desktop app) | A client-side FiveM mod that replaces a game weapon's model (and its attachments' models) with your `.ydr` files — see [Weapon packs](#weapon-packs) |
 
 Panels resize; the layout is remembered. Everything is undoable (Ctrl+Z / Ctrl+Shift+Z); dragging a slider or
 typing repeatedly in one field is a single undo step. Work is autosaved to a recoverable snapshot — after a crash
@@ -77,6 +78,23 @@ VFXForge offers to recover it. *Save* (Ctrl+S) stores the project; *Save as bund
 * **Attachment points** carry the offset/rotation the Lua script uses at runtime (and an optional GTA bone name you
   type yourself — it cannot be validated outside the game).
 
+## Weapon packs
+
+The *Weapon Pack* screen (desktop app, needs the converter bridge 0.4.0+) builds a `mods/<name>.rpf` that replaces a
+game weapon's model with yours. It is separate from the effect project: nothing here is undoable or saved in the
+project, and Ctrl+Z / Ctrl+D / the preview keys do nothing while it is open.
+
+1. **Choose your GTA V folder** (the one with `GTA5.exe`). VFXForge reads the game's weapon lists and model files —
+   it changes nothing — and remembers the result. A full scan can take a few minutes; *Cancel* stops it.
+2. **Pick the weapon** your model replaces.
+3. **Choose your `.ydr`** for the weapon, and for any attachment you also replace (magazine, suppressor, scope, …).
+   Add a close-up model or a texture dictionary (`.ytd`) where offered. Each row shows the game file it replaces.
+4. Read **Checks** (errors block the build), fill in the pack details, then **Build and save .rpf**. CodeWalker reads
+   the finished pack before you are asked where to save it. Put the file in `FiveM.app/mods/`.
+
+Client-side packs only load on servers that allow them (`sv_pureLevel` 0), and they were not tested in game by
+VFXForge. Details, the command-line version and every limit: [`WEAPON_SKINS.md`](WEAPON_SKINS.md#weapon-models).
+
 ## Exporting
 
 *Export* (Ctrl+E) shows a pre-flight list, the cost estimate (rules of thumb, not GTA limits), options (test
@@ -95,7 +113,7 @@ weapon hashes, fidelity report and in-game checklist.
 ## Keyboard shortcuts
 
 Press **?** in the app. Highlights: Ctrl+S/O/N/I/E, Ctrl+Z / Ctrl+Shift+Z, Space (play/pause), F (fire), R (reload),
-1/2/3 (workspaces), W/E (gizmo), Delete, Ctrl+D (duplicate emitter).
+1/2/3/4 (workspaces), W/E (gizmo), Delete, Ctrl+D (duplicate emitter).
 
 ## Troubleshooting
 
@@ -110,4 +128,7 @@ Press **?** in the app. Highlights: Ctrl+S/O/N/I/E, Ctrl+Z / Ctrl+Shift+Z, Space
 | A part of a converted `.ydr` is missing or looks inside-out | Its winding could not be judged from normals; the model notes say which geometry. Export that model as `.glb` instead. |
 | Preview is slow | Settings → Preview quality (Auto lowers resolution/bloom when the frame rate drops); disable bloom; reduce *Max particles*. |
 | Atlas looks wrong after changing the grid | The grid must divide the texture exactly; check the red message in the Sheet inspector. |
+| Weapon Pack: “needs the converter bridge” | Build the bridge (0.4.0 or later) and select it in Settings → Tools — [`YPT_BRIDGE.md`](YPT_BRIDGE.md). |
+| Weapon Pack: the scan says the folder is not a game folder | Choose the folder that contains `GTA5.exe` itself, not `FiveM.app` or a sub-folder. |
+| Weapon Pack: the build is blocked | Read *Checks*: each error names the file and what to change (for example a model over 16 MiB, a Legacy model for an Enhanced game, or two picks replacing the same file). Warnings, such as textures your model uses that are neither inside it nor in a chosen `.ytd`, do not block. |
 | Nothing shows in game | [`FIVEM_TEST_CHECKLIST.md`](FIVEM_TEST_CHECKLIST.md) §1–3; try the donor-template strategy. |

@@ -31,6 +31,7 @@
     "@vfxforge/fivem": "workspace:*",
     "@vfxforge/media": "workspace:*",
     "@vfxforge/particles": "workspace:*",
+    "@vfxforge/skins": "workspace:*",
     "@vfxforge/ypt": "workspace:*",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

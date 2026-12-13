@@ -4,7 +4,7 @@
 //   xml2ytd  --in x.ytd.xml --out x.ytd [--gen legacy|gen9]  XML + .dds files beside it -> .ytd, then read back and
 //                                                          compared texture by texture (names, sizes, formats, pixel data)
 //   rpf-list --in x.rpf                                    CodeWalker's own RPF reader on an archive (used as the oracle
-//                                                          for VFXForge's RPF writer); every .ytd inside is loaded too
+//                                                          for VFXForge's RPF writer); every .ytd and .ydr inside is loaded too
 //
 // Same protocol as Program.cs: one JSON object on the last line of stdout.
 
@@ -139,6 +139,7 @@ internal static class SkinConverter
 
         var entries = new List<object>();
         var ytds = new List<object>();
+        var ydrs = new List<object>();
         string Rel(RpfEntry e)
         {
             // CodeWalker paths are "<archive name>\\a\\b"; report them relative to the archive, '/'-separated.
@@ -158,6 +159,30 @@ internal static class SkinConverter
                 case RpfResourceFileEntry r:
                 {
                     entries.Add(new { path = Rel(r), kind = "resource", size = r.FileSize, version = r.Version, systemFlags = r.SystemFlags.Value, graphicsFlags = r.GraphicsFlags.Value });
+                    if (r.NameLower.EndsWith(".ydr", StringComparison.Ordinal))
+                    {
+                        // models (weapon packs): loaded the way the game's streaming would hand them to CodeWalker
+                        try
+                        {
+                            var data = rpf.ExtractFile(r) ?? throw new Exception(rpf.LastError ?? "extract failed");
+                            RpfManager.IsGen9 = r.Version == 159 || r.Version == 154;
+                            var ydr = new YdrFile();
+                            ydr.Load(data, r);
+                            var d = ydr.Drawable;
+                            if (d == null) throw new Exception("CodeWalker could not read the drawable");
+                            ydrs.Add(new
+                            {
+                                path = Rel(r),
+                                ok = d.DrawableModels != null,
+                                bones = (d.Skeleton?.Bones?.Items ?? Array.Empty<Bone>()).Select(b => b.Name).ToArray(),
+                                embeddedTextures = (d.ShaderGroup?.TextureDictionary?.Textures?.data_items ?? Array.Empty<Texture>()).Select(t => t.Name).ToArray(),
+                            });
+                        }
+                        catch (Exception ex)
+                        {
+                            ydrs.Add(new { path = Rel(r), ok = false, error = ex.Message.Replace('\n', ' '), bones = Array.Empty<string>(), embeddedTextures = Array.Empty<string>() });
+                        }
+                    }
                     if (r.NameLower.EndsWith(".ytd", StringComparison.Ordinal))
                     {
                         try
@@ -192,7 +217,7 @@ internal static class SkinConverter
                 }
             }
         }
-        return new { ok = errors.Count == 0, encryption = rpf.Encryption.ToString(), entryCount = rpf.AllEntries.Count, entries, ytds, errors };
+        return new { ok = errors.Count == 0, encryption = rpf.Encryption.ToString(), entryCount = rpf.AllEntries.Count, entries, ytds, ydrs, errors };
     }
 
     // ------------------------------------------------------------------ helpers
