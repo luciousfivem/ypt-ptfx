@@ -41,6 +41,8 @@
 | `ypt` | CodeWalker-compatible XML model/writer/validator, joaat hashing, flipbook validator, donor-template patching, effect→rule mapping with `status × confidence` notes | Field order and spelling follow CodeWalker (including its `IsTargetRelatve` typo); never claims "compatible with the game" |
 | `fivem` | Lua 5.4 templates (client/server), `config.lua`/manifest/README generators, reproducible ZIP | Escapes every embedded string; no per-frame polling while unarmed; cleanup on switch/death/restart |
 | `export` | The orchestrator and cost estimates | Hard gates (see below) |
+| `rpf` | RPF7 archive writer (OPEN encryption, sorted contiguous children, 512-byte blocks, raw DEFLATE, resource flags taken from the RSC7 header) and reader | Deterministic output; every offset and count bounds-checked on read; CodeWalker's reader is the test oracle |
+| `skins` | Weapon-skin packs: `assembly.xml`, a re-enactment of FiveM's mods-folder loader, texture replacement plans, mod pack / server resource builders; Node-only bridge client, pipeline and `skins` CLI under `src/node` | A pack is only written after the loader simulation, CodeWalker's `.ytd` read-back and CodeWalker's RPF read all pass; all-or-nothing output |
 
 ### Export gates
 

@@ -1,0 +1,24 @@
+{
+  "name": "@vfxforge/skins",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "skins": "tsx src/node/cli.ts"
+  },
+  "dependencies": {
+    "@vfxforge/core": "workspace:*",
+    "@vfxforge/media": "workspace:*",
+    "@vfxforge/rpf": "workspace:*",
+    "@vfxforge/ypt": "workspace:*",
+    "fflate": "^0.8.3",
+    "zod": "^4.6.7"
+  }
+}

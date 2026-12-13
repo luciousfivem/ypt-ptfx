@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "VFXForge — FiveM weapon particle-effects studio",
+  "description": "VFXForge \u2014 FiveM weapon particle-effects studio",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=20"
@@ -13,7 +13,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "dev": "pnpm --filter @vfxforge/desktop dev",
-    "build": "pnpm --filter @vfxforge/desktop build"
+    "build": "pnpm --filter @vfxforge/desktop build",
+    "skins": "tsx packages/skins/src/node/cli.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

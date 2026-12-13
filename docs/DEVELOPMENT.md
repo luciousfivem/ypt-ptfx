@@ -10,6 +10,8 @@ packages/particles/      deterministic simulator, 30 presets with procedural art
 packages/ypt/            CodeWalker-compatible XML writer/validator, flipbook validator, donor patching
 packages/fivem/          Lua templates + resource/ZIP generator (+ Lua behaviour harness)
 packages/export/         the export orchestrator with hard gates; cost estimates
+packages/rpf/            clean-room RPF7 (OPEN) archive writer + bounds-checked reader
+packages/skins/          weapon-skin mod packs: assembly.xml, FiveM loader simulation, texture plans; `skins` CLI (src/node)
 native/vfxforge-native/  Rust: FFmpeg probing/extraction, safe file I/O, project store, converter launcher
 tools/ypt-bridge/        .NET bridge to your local CodeWalker.Core (GPL — never vendored)
 docs/                    guides, research notes, screenshots
@@ -36,11 +38,12 @@ pnpm --filter @vfxforge/desktop dev      # the UI in a browser at http://127.0.0
 pnpm --filter @vfxforge/desktop tauri dev  # the real desktop app
 pnpm --filter @vfxforge/desktop exec playwright test   # UI end-to-end (Chromium)
 node tools/ypt-bridge/fixtures/check.mjs              # ydr2glb fixtures against a built bridge (skips without it)
+pnpm skins --help                                     # weapon-skin toolkit (docs/WEAPON_SKINS.md)
 ```
 
 Optional environment: `VFXFORGE_BRIDGE_DLL` (converter oracle tests and the real-bridge `.ydr` tests in Rust and TypeScript),
 `VFXFORGE_OLD_BRIDGE_DLL` (a pre-0.2.0 bridge, for the "too old" message test), `VFXFORGE_CLI` (Rust CLI path),
-`VFXFORGE_KEEP_ARTIFACTS=1` (keep export artifacts for inspection), `VFXFORGE_CHROMIUM` (browser binary).
+`VFXFORGE_DOTNET` (the `dotnet` used by `pnpm skins`), `VFXFORGE_KEEP_ARTIFACTS=1` (keep export artifacts for inspection), `VFXFORGE_CHROMIUM` (browser binary).
 
 ## Test strategy
 
