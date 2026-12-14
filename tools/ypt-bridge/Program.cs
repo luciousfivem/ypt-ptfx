@@ -1,6 +1,8 @@
 // VFXForge YPT bridge — talks to a locally built CodeWalker.Core (GPL; not distributed here).
 //
-// Commands: version, xml2ypt, ypt2xml, xml-normalize (particle effects) and ydr2glb, xml2ydr (drawable models, YdrConvert.cs).
+// Commands: version, xml2ypt, ypt2xml, xml-normalize (particle effects), ydr2glb, xml2ydr (drawable models, YdrConvert.cs)
+// ytd2xml, xml2ytd, rpf-list (weapon skins: texture dictionaries and RPF archives, SkinConvert.cs) and ydr-info, ytd-info,
+// game-weapons (weapon packs: what a model contains, and the weapons of the user's own game, WeaponConvert.cs).
 //
 // Protocol: one JSON object on the LAST line of stdout.
 //   success: {"ok":true, ...}
@@ -49,7 +51,15 @@ public static class Program
                 "xml-normalize" => XmlNormalize(Req(opts, "in"), Req(opts, "out")),
                 "ydr2glb" => YdrToGlb(opts),
                 "xml2ydr" => XmlToYdr(opts),
-                _ => throw new BridgeException("unknown_command", $"Unknown command '{cmd}'. Commands: version, xml2ypt, ypt2xml, xml-normalize, ydr2glb, xml2ydr."),
+                "ytd2xml" => WithOptions(opts, () => SkinConverter.YtdToXml(Req(opts, "in"), Req(opts, "out")), "in", "out"),
+                "xml2ytd" => WithOptions(opts, () => SkinConverter.XmlToYtd(Req(opts, "in"), Req(opts, "out"), opts.GetValueOrDefault("gen", "legacy")), "in", "out", "gen"),
+                "rpf-list" => WithOptions(opts, () => SkinConverter.RpfList(Req(opts, "in")), "in"),
+                "ydr-info" => WithOptions(opts, () => WeaponConverter.YdrInfo(Req(opts, "in")), "in"),
+                "ytd-info" => WithOptions(opts, () => WeaponConverter.YtdInfo(Req(opts, "in")), "in"),
+                // --no-keys yes: test-suite only (a folder of unencrypted archives, no game executable)
+                "game-weapons" => WithOptions(opts, () => WeaponConverter.GameWeapons(Req(opts, "game"), Req(opts, "out"), opts.GetValueOrDefault("gen", "auto"),
+                    opts.GetValueOrDefault("no-keys", "no") == "yes"), "game", "out", "gen", "no-keys"),
+                _ => throw new BridgeException("unknown_command", $"Unknown command '{cmd}'. Commands: version, xml2ypt, ypt2xml, xml-normalize, ydr2glb, xml2ydr, ytd2xml, xml2ytd, rpf-list, ydr-info, ytd-info, game-weapons."),
             };
             Console.Out.WriteLine(JsonSerializer.Serialize(reply, Json));
             return 0;
@@ -179,6 +189,12 @@ public static class Program
     {
         OnlyOptions(opts, "in", "out", "gen");
         return YdrConverter.XmlToYdr(Req(opts, "in"), Req(opts, "out"), opts.GetValueOrDefault("gen", "legacy"));
+    }
+
+    private static object WithOptions(Dictionary<string, string> opts, Func<object> run, params string[] allowed)
+    {
+        OnlyOptions(opts, allowed);
+        return run();
     }
 
     private static void OnlyOptions(Dictionary<string, string> opts, params string[] allowed)

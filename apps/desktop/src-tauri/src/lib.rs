@@ -38,6 +38,8 @@ struct Inner {
     projects_root: PathBuf,
     scratch: PathBuf,
     config_file: PathBuf,
+    /// The last scan of the user's game for weapon packs (`weapon::scan_game_weapons`).
+    catalog_file: PathBuf,
     sidecar_dirs: Vec<PathBuf>,
     tools: Mutex<ToolPaths>,
     jobs: Mutex<HashMap<String, CancelToken>>,
@@ -388,6 +390,49 @@ async fn recovery_for(state: State<'_, AppState>, project_id: String) -> Result<
     .await
 }
 
+/* ------------------------------------------------------------ weapon packs */
+
+/// Reads a model (.ydr) or texture dictionary (.ytd) the user picked. Reply: wire message `{ kind, name, info }` + the
+/// file's bytes, where `info` is the bridge's description of exactly those bytes.
+#[tauri::command]
+async fn weapon_inspect_file(state: State<'_, AppState>, path: String) -> Result<Response> {
+    let inner = state.0.clone();
+    let out = blocking(move || {
+        let src = PathBuf::from(&path);
+        let f = vfxforge_native::weapon::inspect_weapon_file(&inner.bridge_cfg(), &inner.scratch, &src, &CancelToken::new())?;
+        wire::pack(&serde_json::json!({ "kind": f.kind, "name": f.name, "info": f.info }), &[&f.bytes])
+    })
+    .await?;
+    Ok(Response::new(out))
+}
+
+/// Scans the GTA V installation in `game_dir` (cancellable with `cancel_job(job_id)`); returns the catalog JSON text,
+/// which is also kept for the next session.
+#[tauri::command]
+async fn weapon_scan_game(state: State<'_, AppState>, job_id: String, game_dir: String) -> Result<String> {
+    let inner = state.0.clone();
+    let token = inner.register_job(&job_id)?;
+    let inner2 = inner.clone();
+    let result = blocking(move || vfxforge_native::weapon::scan_game_weapons(&inner2.bridge_cfg(), &PathBuf::from(game_dir), &inner2.catalog_file, &token)).await;
+    inner.finish_job(&job_id);
+    result
+}
+
+#[tauri::command]
+async fn weapon_cached_catalog(state: State<'_, AppState>) -> Result<Option<String>> {
+    let inner = state.0.clone();
+    blocking(move || vfxforge_native::weapon::read_catalog(&inner.catalog_file)).await
+}
+
+/// CodeWalker's reading of a finished pack. The body is the raw `.rpf` bytes; the reply is the bridge's `rpf-list`.
+#[tauri::command]
+async fn weapon_verify_pack(state: State<'_, AppState>, request: Request<'_>) -> Result<serde_json::Value> {
+    let InvokeBody::Raw(body) = request.body() else { return Err(Error::InvalidParam("expected a binary message".into())) };
+    let body = body.clone();
+    let inner = state.0.clone();
+    blocking(move || vfxforge_native::weapon::verify_weapon_pack(&inner.bridge_cfg(), &inner.scratch, &body, &CancelToken::new())).await
+}
+
 /* --------------------------------------------------------------- user files */
 
 /// Writes a file the user chose in a save dialog. Wire message `{ path }` + the bytes.
@@ -425,6 +470,7 @@ fn init_state(app: &tauri::App) -> std::result::Result<AppState, Box<dyn std::er
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch)?;
     let config_file = config.join("tools.json");
+    let catalog_file = data.join("weapon-catalog.json");
     let tools: ToolPaths = std::fs::read(&config_file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let mut sidecar_dirs: Vec<PathBuf> = Vec::new();
     if let Ok(exe) = std::env::current_exe() {
@@ -436,7 +482,7 @@ fn init_state(app: &tauri::App) -> std::result::Result<AppState, Box<dyn std::er
     if let Ok(res) = app.path().resource_dir() {
         sidecar_dirs.push(res.join("bin"));
     }
-    Ok(AppState(Arc::new(Inner { projects_root, scratch, config_file, sidecar_dirs, tools: Mutex::new(tools), jobs: Mutex::new(HashMap::new()) })))
+    Ok(AppState(Arc::new(Inner { projects_root, scratch, config_file, catalog_file, sidecar_dirs, tools: Mutex::new(tools), jobs: Mutex::new(HashMap::new()) })))
 }
 
 /// Registers every command. Shared by `run()` and the IPC tests so both exercise the same table.
@@ -459,6 +505,10 @@ fn with_commands<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builde
             latest_autosave,
             recovery_for,
             write_user_file,
+            weapon_inspect_file,
+            weapon_scan_game,
+            weapon_cached_catalog,
+            weapon_verify_pack,
         ])
 }
 
@@ -504,6 +554,7 @@ mod ipc_tests {
             projects_root: root.join("projects"),
             scratch: root.join("scratch"),
             config_file: root.join("tools.json"),
+            catalog_file: root.join("weapon-catalog.json"),
             sidecar_dirs: vec![],
             tools: Mutex::new(tools),
             jobs: Mutex::new(HashMap::new()),
@@ -914,5 +965,49 @@ mod ipc_tests {
         let v = h.json("set_tool_paths", json!({ "paths": { "ffmpeg": missing, "ffprobe": null, "dotnet": null, "dll": null } }));
         assert_eq!(v["ffmpeg"]["available"], false);
         assert!(h.dir.path().join("tools.json").is_file());
+    }
+
+    #[test]
+    fn weapon_commands_validate_their_arguments_without_a_bridge() {
+        let h = harness(ToolPaths::default());
+        assert!(h.json("weapon_cached_catalog", json!({})).is_null(), "no scan yet");
+        let e = h.err("weapon_inspect_file", json!({ "path": "relative/gun.ydr" }));
+        assert_eq!(e["code"], "unsafe_path");
+        let e = h.err("weapon_inspect_file", json!({ "path": h.dir.path().join("gun.yft").to_string_lossy() }));
+        assert_eq!(e["code"], "invalid_param");
+        let gun = h.dir.path().join("gun.ydr");
+        std::fs::write(&gun, b"RSC7").unwrap();
+        let e = h.err("weapon_inspect_file", json!({ "path": gun.to_string_lossy() }));
+        assert_eq!(e["code"], "tool_missing");
+        let e = h.err("weapon_scan_game", json!({ "jobId": "scan1", "gameDir": h.dir.path().join("nope").to_string_lossy() }));
+        assert_eq!(e["code"], "tool_missing", "{e}");
+        let e = h.err("weapon_scan_game", json!({ "jobId": "../x", "gameDir": h.dir.path().to_string_lossy() }));
+        assert_eq!(e["code"], "invalid_param");
+        assert_eq!(h.raw_in("weapon_verify_pack", b"x".to_vec()).unwrap_err()["code"], "tool_missing");
+        assert_eq!(scratch_entries(&h), 0);
+    }
+
+    #[test]
+    fn weapon_file_inspection_through_ipc_returns_the_description_and_the_bytes() {
+        let Some(dll) = bridge_dll() else {
+            eprintln!("SKIPPED: converter bridge not built");
+            return;
+        };
+        let h = harness(ToolPaths { dll: Some(dll), ..Default::default() });
+        if h.json("tool_status", json!({}))["bridge"]["available"] != true {
+            eprintln!("SKIPPED: dotnet/bridge not usable");
+            return;
+        }
+        let src = drawable_fixture(&h, "cube_pnct.ydr", "my_gun.ydr");
+        let reply = raw(h.call("weapon_inspect_file", json!({ "path": src.to_string_lossy() })).unwrap());
+        let (meta, blobs) = wire::unpack(&reply).unwrap();
+        assert_eq!(meta["kind"], "drawable");
+        assert_eq!(meta["name"], "my_gun.ydr");
+        assert_eq!(meta["info"]["resourceVersion"], 165);
+        assert_eq!(blobs[0], &std::fs::read(&src).unwrap()[..]);
+        assert_eq!(scratch_entries(&h), 0);
+        // a finished pack is read by CodeWalker; garbage is not an archive
+        let e = h.raw_in("weapon_verify_pack", b"not an archive".to_vec()).unwrap_err();
+        assert_eq!(e["code"], "tool_failed", "{e}");
     }
 }

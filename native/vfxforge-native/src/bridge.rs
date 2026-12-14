@@ -42,6 +42,29 @@ pub enum BridgeCommand {
     YptToXml { input: PathBuf, output: PathBuf },
     /// GTA V drawable `.ydr` -> binary glTF `.glb` (highest LOD that has geometry; geometry only, no textures)
     YdrToGlb { input: PathBuf, output: PathBuf },
+    /// Weapon packs: what a drawable contains (skeleton bones, textures embedded / referenced, LODs).
+    YdrInfo { input: PathBuf },
+    /// Weapon packs: the textures of a texture dictionary.
+    YtdInfo { input: PathBuf },
+    /// Weapon packs: the weapons, attachments and model files of the GTA V installation in `game`, written to `output`.
+    GameWeapons { game: PathBuf, output: PathBuf },
+    /// CodeWalker's own RPF reader on an archive, loading every .ydr / .ytd inside (checks a finished pack).
+    RpfList { input: PathBuf },
+}
+
+impl BridgeCommand {
+    fn is_weapon_pack(&self) -> bool {
+        matches!(self, Self::YdrInfo { .. } | Self::YtdInfo { .. } | Self::GameWeapons { .. } | Self::RpfList { .. })
+    }
+}
+
+/// How a failure the bridge reported for a weapon-pack command reads to the user.
+pub fn weapon_failure_error(code: &str, message: &str) -> Error {
+    let detail = match code {
+        "unknown_command" => "this converter bridge is too old for weapon packs (it needs version 0.4.0 or later). Rebuild tools/ypt-bridge from this version of VFXForge (see docs/YPT_BRIDGE.md) and select the new vfxforge-ypt-bridge.dll in Settings > Tools.".to_string(),
+        _ => message.trim().to_string(),
+    };
+    Error::ToolFailed { tool: format!("ypt-bridge ({code})"), code: None, detail }
 }
 
 /// Added to every "the bridge cannot be used" error of the drawable import, which is the one flow that has a
@@ -190,6 +213,27 @@ pub fn build_bridge_args(cmd: &BridgeCommand) -> Result<Vec<std::ffi::OsString>>
             S::from("--out"),
             out_path(output, ".glb")?.into_os_string(),
         ],
+        BridgeCommand::YdrInfo { input } => vec![S::from("ydr-info"), S::from("--in"), abs_file_named(input, ".ydr")?.into_os_string()],
+        BridgeCommand::YtdInfo { input } => vec![S::from("ytd-info"), S::from("--in"), abs_file_named(input, ".ytd")?.into_os_string()],
+        BridgeCommand::RpfList { input } => vec![S::from("rpf-list"), S::from("--in"), abs_file_named(input, ".rpf")?.into_os_string()],
+        BridgeCommand::GameWeapons { game, output } => {
+            if !game.is_absolute() {
+                return Err(Error::UnsafePath(format!("{} (expected an absolute path)", game.display())));
+            }
+            crate::sanitize::reject_traversal(game)?;
+            if !game.is_dir() {
+                return Err(Error::NotFound(format!("the folder {}", game.display())));
+            }
+            vec![
+                S::from("game-weapons"),
+                S::from("--game"),
+                game.clone().into_os_string(),
+                S::from("--out"),
+                out_path(output, ".json")?.into_os_string(),
+                S::from("--gen"),
+                S::from("auto"),
+            ]
+        }
     })
 }
 
@@ -205,6 +249,8 @@ pub fn run_bridge(cfg: &BridgeConfig, cmd: &BridgeCommand, cancel: &CancelToken,
     }
     if ydr {
         parse_reply_with(&out.stdout, ydr_failure_error)
+    } else if cmd.is_weapon_pack() {
+        parse_reply_with(&out.stdout, weapon_failure_error)
     } else {
         parse_reply(&out.stdout)
     }

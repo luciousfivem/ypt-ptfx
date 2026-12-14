@@ -64,22 +64,24 @@ export function expectedDdsSize(format: DdsPixelFormat, width: number, height: n
 }
 
 /**
- * Size of a mip level in the "tight tail" layout that CodeWalker's own DDS exporter writes:
- * identical to the standard layout while both sides are >= 4 px, but levels smaller than a
- * 4x4 block are NOT padded to a whole block (e.g. a 1x1 BC3 level is 1 byte, not 16).
+ * Size of mip `level` in the "tight" layout of CodeWalker's legacy texture reader (`TextureData.Read`): level 0 is
+ * stride x height and every further level is a quarter of the previous one, rounded down. For power-of-two sizes
+ * this equals the standard layout while both sides are >= 4 px; smaller levels are NOT padded to a 4x4 block
+ * (a 2x2 BC1 level is 2 bytes and a 1x1 BC1 level 0 bytes; 2x2 / 1x1 BC3 levels are 4 / 1 bytes). CodeWalker's DDS
+ * exporter writes exactly the bytes it read, so its files end with this tail.
  */
-export function tightLevelByteSize(format: DdsPixelFormat, w: number, h: number): number {
-  if (format === 'BGRA8' || (w >= 4 && h >= 4)) return levelByteSize(format, w, h);
-  const bytesPerPixel = format === 'BC1' ? 0.5 : 1;
-  return Math.max(1, Math.ceil(w * h * bytesPerPixel));
+export function tightLevelByteSize(format: DdsPixelFormat, width: number, height: number, level: number): number {
+  if (format === 'BGRA8') {
+    const { w, h } = mipDimensions(width, height, level);
+    return w * h * 4;
+  }
+  const level0 = (width * height * (format === 'BC1' ? 4 : 8)) / 8;
+  return Math.floor(level0 / 4 ** level);
 }
 
 export function expectedDdsSizeTight(format: DdsPixelFormat, width: number, height: number, mips: number): number {
   let total = 4 + HEADER_SIZE;
-  for (let l = 0; l < mips; l++) {
-    const { w, h } = mipDimensions(width, height, l);
-    total += tightLevelByteSize(format, w, h);
-  }
+  for (let l = 0; l < mips; l++) total += tightLevelByteSize(format, width, height, l);
   return total;
 }
 

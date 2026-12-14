@@ -8,6 +8,7 @@ import { TooltipProvider } from './components/ui';
 import { Dialogs } from './dialogs/Dialogs';
 import { ExportDialog } from './dialogs/ExportDialog';
 import { SpriteEditor } from './editors/SpriteEditor';
+import { WeaponPackScreen } from './editors/WeaponPackScreen';
 import { useAutosave } from './hooks/useAutosave';
 import { useShortcuts } from './hooks/useShortcuts';
 import { AssetBrowser } from './panels/AssetBrowser';
@@ -108,7 +109,7 @@ function Shell() {
   // the frame list lives inside the Sprite Editor, so the emitter timeline gets out of the way there
   useEffect(() => {
     const t = timeline.current;
-    if (!t) return;
+    if (!t || mode === 'pack') return;
     if (mode === 'sprite') t.collapse();
     else if (t.isCollapsed()) t.expand();
   }, [mode, timeline]);
@@ -117,31 +118,41 @@ function Shell() {
     <TooltipProvider>
       <div className="flex h-full flex-col">
         <Toolbar />
-        <Group orientation="horizontal" className="min-h-0 flex-1" defaultLayout={main.defaultLayout} onLayoutChanged={main.onLayoutChanged}>
-          <Panel id="left" defaultSize="21%" minSize="220px" maxSize="38%">
-            <ErrorBoundary label="library"><AssetBrowser /></ErrorBoundary>
-          </Panel>
-          <Separator className="w-px" />
-          <Panel id="center" minSize="320px">
-            <Group orientation="vertical" defaultLayout={center.defaultLayout} onLayoutChanged={center.onLayoutChanged}>
-              <Panel id="stage" minSize="30%">
-                {/* the 3D engine stays mounted (just hidden) so switching workspaces does not rebuild the GPU scene */}
-                <div className={mode === 'sprite' ? 'hidden' : 'size-full'}>
-                  <ErrorBoundary label="3D preview"><ViewportPanel /></ErrorBoundary>
-                </div>
-                {mode === 'sprite' && <ErrorBoundary label="sprite editor"><SpriteEditor /></ErrorBoundary>}
+        {/* the weapon pack screen covers the editor instead of replacing it: the panels keep their layout and the 3D scene stays loaded */}
+        <div className="relative min-h-0 flex-1">
+          <div className="size-full" inert={mode === 'pack'}>
+            <Group orientation="horizontal" className="size-full" defaultLayout={main.defaultLayout} onLayoutChanged={main.onLayoutChanged}>
+              <Panel id="left" defaultSize="21%" minSize="220px" maxSize="38%">
+                <ErrorBoundary label="library"><AssetBrowser /></ErrorBoundary>
               </Panel>
-              <Separator className="h-px" />
-              <Panel id="timeline" defaultSize="26%" minSize="110px" maxSize="55%" collapsible collapsedSize="0px" panelRef={timeline}>
-                <ErrorBoundary label="timeline"><Timeline /></ErrorBoundary>
+              <Separator className="w-px" />
+              <Panel id="center" minSize="320px">
+                <Group orientation="vertical" defaultLayout={center.defaultLayout} onLayoutChanged={center.onLayoutChanged}>
+                  <Panel id="stage" minSize="30%">
+                    {/* the 3D engine stays mounted (just hidden) so switching workspaces does not rebuild the GPU scene */}
+                    <div className={mode === 'sprite' ? 'hidden' : 'size-full'}>
+                      <ErrorBoundary label="3D preview"><ViewportPanel /></ErrorBoundary>
+                    </div>
+                    {mode === 'sprite' && <ErrorBoundary label="sprite editor"><SpriteEditor /></ErrorBoundary>}
+                  </Panel>
+                  <Separator className="h-px" />
+                  <Panel id="timeline" defaultSize="26%" minSize="110px" maxSize="55%" collapsible collapsedSize="0px" panelRef={timeline}>
+                    <ErrorBoundary label="timeline"><Timeline /></ErrorBoundary>
+                  </Panel>
+                </Group>
+              </Panel>
+              <Separator className="w-px" />
+              <Panel id="right" defaultSize="25%" minSize="280px" maxSize="42%">
+                <ErrorBoundary label="inspector"><Inspector /></ErrorBoundary>
               </Panel>
             </Group>
-          </Panel>
-          <Separator className="w-px" />
-          <Panel id="right" defaultSize="25%" minSize="280px" maxSize="42%">
-            <ErrorBoundary label="inspector"><Inspector /></ErrorBoundary>
-          </Panel>
-        </Group>
+          </div>
+          {mode === 'pack' && (
+            <div className="absolute inset-0 z-10 bg-bg">
+              <ErrorBoundary label="weapon pack"><WeaponPackScreen /></ErrorBoundary>
+            </div>
+          )}
+        </div>
         <StatusBar />
       </div>
       <Dialogs />

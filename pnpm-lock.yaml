@@ -80,6 +80,9 @@ importers:
       '@vfxforge/particles':
         specifier: workspace:*
         version: link:../../packages/particles
+      '@vfxforge/skins':
+        specifier: workspace:*
+        version: link:../../packages/skins
       '@vfxforge/ypt':
         specifier: workspace:*
         version: link:../../packages/ypt
@@ -214,6 +217,33 @@ importers:
       '@vfxforge/media':
         specifier: workspace:*
         version: link:../media
+
+  packages/rpf:
+    dependencies:
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
+
+  packages/skins:
+    dependencies:
+      '@vfxforge/core':
+        specifier: workspace:*
+        version: link:../core
+      '@vfxforge/media':
+        specifier: workspace:*
+        version: link:../media
+      '@vfxforge/rpf':
+        specifier: workspace:*
+        version: link:../rpf
+      '@vfxforge/ypt':
+        specifier: workspace:*
+        version: link:../ypt
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/ypt:
     dependencies:

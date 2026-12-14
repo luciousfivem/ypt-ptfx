@@ -114,9 +114,11 @@ export function ViewportPanel() {
     };
   }, []);
 
+  // the weapon pack screen covers the stage: no frames are rendered under it
+  const covered = useUi((s) => s.mode === 'pack');
   useEffect(() => {
-    useRuntime.getState().viewport?.setVisible(visible);
-  }, [visible]);
+    useRuntime.getState().viewport?.setVisible(visible && !covered);
+  }, [visible, covered]);
 
   useEffect(() => {
     useRuntime.getState().viewport?.setSettings({ quality: settings.quality, bloom: settings.bloom, grid: settings.showGrid });

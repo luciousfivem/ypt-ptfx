@@ -294,7 +294,7 @@ internal static class YdrConverter
 
     /// Shader names are stored as hashes; CodeWalker ships a list of known names (strings.txt next to CodeWalker.Core.dll)
     /// that its own tools load into JenkIndex. Without it names come out as hash_XXXXXXXX.
-    private static void LoadKnownNames()
+    internal static void LoadKnownNames()
     {
         try
         {

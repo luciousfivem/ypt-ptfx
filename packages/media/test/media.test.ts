@@ -616,6 +616,18 @@ describe('DDS', () => {
     expect(validateDds(padded).info!.tightTail).toBe(false);
   });
 
+  it('accepts a CodeWalker-exported BC1 file whose 1x1 level is 0 bytes (regression)', () => {
+    // CodeWalker sizes legacy levels as floor(stride*height / 4^i): BC1 64x64 -> 2048, 512, 128, 32, 8, 2, 0.
+    const padded = encodeDds(sprite, { format: 'BC1', mipmaps: true }); // tail 4x4, 2x2, 1x1 = 3 x 8 bytes
+    const tight = new Uint8Array(padded.length - 24 + 8 + 2 + 0);
+    tight.set(padded.subarray(0, padded.length - 16));
+    expect(tight.length - 128).toBe(2730);
+    const v = validateDds(tight);
+    expect(v.valid).toBe(true);
+    expect(v.info!.tightTail).toBe(true);
+    expect(decodeDds(tight).levels.map((l) => l.width)).toEqual([64, 32, 16, 8, 4]);
+  });
+
   it('warns (does not fail) on non power-of-two sizes', () => {
     const odd = encodeDds(solid(12, 12, 1, 2, 3), { format: 'BGRA8', mipmaps: false });
     const v = validateDds(odd);
